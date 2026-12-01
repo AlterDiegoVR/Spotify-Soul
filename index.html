@@ -170,7 +170,7 @@ textarea.code{font-family:var(--mono);font-size:12px;min-height:70px;width:100%;
 <div id="bg" aria-hidden="true"><div class="cv"></div><div class="sh"></div></div>
 <div class="wrap" id="app"><div class="empty">Cargando…</div></div>
 <script>
-const APP_VER='1.2.6';
+const APP_VER='1.2.7';
 (async function(){
 "use strict";
 /* ================= estado y almacenamiento local ================= */
@@ -595,7 +595,7 @@ async function loadSim(b){
 }
 function go(v,fromHistory){
   if(v.k==='band'&&!v.from&&(UI.view.k==='sub'||UI.view.k==='genre'))v={...v,from:{g:UI.view.g,s:UI.view.s||null}};
-  UI.view=v;UI.plDone=null;UI.rPick=null;UI.fmtOpen=null;UI.undo=null;UI.dests=[];UI.claudeOut=null;UI.selMode=false;UI.fullDisco=false;UI.form=null;UI.confirm=null;UI.q='';UI.sel.clear();UI.spResults=null;
+  UI.view=v;UI.plDone=null;UI.rPick=null;UI.fmtOpen=null;UI.undo=null;UI.dests=[];UI.claudeOut=null;UI.selMode=false;UI.fullDisco=false;UI.form=null;UI.confirm=null;UI.q='';UI.qMode='b';UI.sel.clear();UI.spResults=null;
   UI.bgPick=Math.random();
   if(!fromHistory){try{const cur=history.state&&history.state.v;if(JSON.stringify(cur)!==JSON.stringify(v))history.pushState({v},'')}catch(_){}}
   if(v.k==='band'&&D.bands[v.id]){const b=D.bands[v.id];if(!fromHistory){b.lastOpened=Date.now();touch()}if(b.fetchedAt&&Date.now()-b.fetchedAt<=90*864e5)setTimeout(()=>{if(UI.view.k==='band'&&UI.view.id===b.id)spPhoto(b)},4000);
@@ -826,7 +826,14 @@ function homeBanners(){
 function vHome(){
   let h=`<input class="search" id="q" type="search" placeholder="Buscar en tu colección…" value="${esc(UI.q)}" autocomplete="off">`;
   const q=norm(UI.q);
-  if(q){const hits=bands().filter(b=>norm(b.name).includes(q)||(b.albums||[]).some(a=>norm(a.t).includes(q))).sort(byName).slice(0,60);
+  if(q){const qm=UI.qMode==='a'?'a':'b';
+    // primero el nombre exacto, luego los que empiezan así, luego una palabra que empieza así, y al final los que lo contienen
+    const rank=t=>{const n=norm(t);return n===q?0:n.startsWith(q)?1:n.split(/[\s\-\/.,:()]+/).some(w=>w.startsWith(q))?2:n.includes(q)?3:-1};
+    h+=`<div class="chips" style="margin:-4px 0 4px"><button class="pill${qm==='b'?' on':''}" data-act="qMode" data-v="b">Bandas</button><button class="pill${qm==='a'?' on':''}" data-act="qMode" data-v="a">Discos</button></div>`;
+    if(qm==='a'){const al=[];for(const b of bands()){const hid=new Set(b.hidden||[]);for(const a of b.albums||[]){if(hid.has(a.id))continue;const r=rank(a.t);if(r>=0)al.push({b,a,r})}}
+      al.sort((x,y)=>x.r-y.r||x.a.t.localeCompare(y.a.t,'es')||byName(x.b,y.b));
+      return h+`<div class="section"><h2>Discos${al.length>60?' · 60 de '+al.length:''}</h2>${al.length?`<div class="list">${al.slice(0,60).map(x=>albumRow(x.b,x.a,{showBand:true,showPlace:true})).join('')}</div>`:`<div class="empty">Ningún disco de tu colección se llama así.</div>`}</div>`}
+    const hits=bands().map(b=>[b,rank(b.name)]).filter(x=>x[1]>=0).sort((x,y)=>x[1]-y[1]||byName(x[0],y[0])).slice(0,60).map(x=>x[0]);
     return h+`<div class="section"><h2>Resultados</h2>${hits.length?(UI.selMode?selList(hits)+selBar(true):`<div class="list">${hits.map(b=>bandRow(b,true)).join('')}</div>`):`<div class="empty">Nada con “${esc(UI.q)}” en tu colección. Para añadir una banda nueva usa “+ Banda”.</div>`}</div>`}
   if(!bands().length&&!D.tree.genres.length)return h+`<div class="empty"><b>Tu colección está vacía.</b> Empieza importando desde Spotify: tus artistas seguidos, tus álbumes guardados o tus listas. Todo cae en “Sin clasificar” y luego lo repartes por géneros.</div><div class="btns"><button class="btn primary" data-go="${J({k:'import'})}">Importar desde Spotify</button><button class="btn" data-act="newGenre">+ Género</button></div>`+(UI.form?formHtml():'');
   h+=homeBanners();
@@ -1491,6 +1498,7 @@ app.addEventListener('click',async e=>{
     case'unhide':{D.bands[v.id].hidden=[];touch();render();break}
     case'revDisco':{const b=D.bands[v.id];if(!b)return;if(b.rev)delete b.rev;else b.rev=true;touch();render();break}
     case'moreBand':UI.moreOpen=!UI.moreOpen;render();break;
+    case'qMode':{UI.qMode=a.dataset.v;render();const q=document.getElementById('q');if(q){q.focus();const n=q.value.length;try{q.setSelectionRange(n,n)}catch(_){}}break}
     case'ordMode':UI.ordMode=UI.ordMode===v.id?null:v.id;UI.moreOpen=false;render();break;
     case'ordReset':{const b=D.bands[v.id];if(!b)return;delete b.ord;touch();render();break}
     case'ordMv':{const b=D.bands[a.dataset.b];if(!b)return;const row=a.closest('.row.al'),sib=row&&(a.dataset.d==='-1'?row.previousElementSibling:row.nextElementSibling);const nid=sib&&sib.dataset.pick;if(!nid)return;
