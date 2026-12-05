@@ -66,7 +66,7 @@ img.flag{width:auto!important;height:11px!important;min-width:0!important;flex:n
 .bact{flex-wrap:nowrap;gap:6px}.bact .btn{white-space:nowrap}.bact .btn.ic{width:44px;padding:0;justify-content:center;font-size:20px;flex:none}
 .gchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.gchip{font-family:var(--mono);font-size:11.5px;letter-spacing:.04em;color:var(--accent);background:rgba(30,215,96,.1);border:1px solid rgba(30,215,96,.28);border-radius:999px;padding:4px 10px;cursor:pointer}
 .dhead{display:flex;align-items:center;justify-content:space-between;gap:10px}.dhead h2{margin:0}.sortb{font-family:var(--mono);font-size:11.5px;color:var(--muted);background:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px;cursor:pointer}
-.row.al{cursor:pointer;transition:background .15s}.row.al.off{background:#060807}.row.al.off>img{opacity:.45}.row.al.off .at{color:var(--muted)}.row.al.off .arow{opacity:.75}.ordb{display:flex;flex-direction:column;gap:6px;margin-left:auto;flex:none}.ordb .btn.ic{height:36px;width:40px;font-size:18px}
+.row.al{cursor:pointer;transition:background .15s}.row.al.off{background:#060807}.row.al.off>img{opacity:.45}.row.al.off .at{color:var(--muted)}.row.al.off .arow{opacity:.75}.hero .in{flex:1;min-width:0}.gchips .biob{margin-left:auto;font:inherit;font-size:13px;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer}.bioov{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}.panel.bio{background:#121513;max-height:80vh;overflow:auto;width:100%;max-width:560px;gap:10px}.biohd{display:flex;align-items:center;gap:8px}.biohd b{flex:1;font-family:var(--display);font-size:24px;letter-spacing:.03em;text-transform:uppercase}.biot{margin:0;line-height:1.55;white-space:pre-line}.biol{color:var(--accent);font-size:14px}.bioh{font-family:var(--mono);font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:4px}.biom{display:flex;flex-direction:column;gap:6px;font-size:14px}.biom .mut{color:var(--muted)}.qrow{display:flex;gap:8px;align-items:center}.qrow .search{flex:1;min-width:0}.qrow .btn.ic{height:44px}.row.al.np{box-shadow:inset 3px 0 0 var(--accent);background:rgba(30,215,96,.08)}.ordb{display:flex;flex-direction:column;gap:6px;margin-left:auto;flex:none}.ordb .btn.ic{height:36px;width:40px;font-size:18px}
 .relc{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}.relc svg{vertical-align:-2px}
 .flag.unk{height:auto;font-size:12px;line-height:1;box-shadow:none}
 .flag.globe{height:auto;box-shadow:none;color:var(--muted)}.flag.globe svg{width:13px;height:13px;vertical-align:-2px}
@@ -170,7 +170,7 @@ textarea.code{font-family:var(--mono);font-size:12px;min-height:70px;width:100%;
 <div id="bg" aria-hidden="true"><div class="cv"></div><div class="sh"></div></div>
 <div class="wrap" id="app"><div class="empty">Cargando…</div></div>
 <script>
-const APP_VER='1.2.7';
+const APP_VER='1.2.8';
 (async function(){
 "use strict";
 /* ================= estado y almacenamiento local ================= */
@@ -202,7 +202,7 @@ function saveSoon(){if(!saveT)saveT=setTimeout(saveNow,300)}
 let BASE=IDB.db&&IDB.base!==undefined?IDB.base:LS.get('md_base',null);
 function setBase(v){BASE=v;if(IDB.db)idbPut('md_base',v).catch(()=>{});else if(v===null)LS.del('md_base');else LS.set('md_base',v)}
 const REDIRECT=location.origin+location.pathname;
-const SCOPES='user-follow-read user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public';
+const SCOPES='user-read-currently-playing user-follow-read user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public';
 const GIST_FILE='mi-discoteca.json';
 let cfg=LS.get('md_cfg',{clientId:'',ghToken:'',gistId:''});
 let tok=LS.get('md_tok',null);
@@ -534,6 +534,56 @@ function countIn(gid,sid){
   return bands().filter(b=>places(b).some(p=>p.g===gid||ids.has(p.s))).length}
 const unclassified=()=>topBands(b=>!places(b).length);
 const bandBySid=sid=>bands().find(b=>b.sid===sid);
+// ---------- Biografía (Wikipedia + Discogs vía MusicBrainz; no gasta Spotify) ----------
+const bioC={};
+const dcClean=t=>String(t||'').replace(/\[a=([^\]]+)\]/g,'$1').replace(/\[[lm]=([^\]]+)\]/g,'$1').replace(/\[url=[^\]]*\]([^\[]*)\[\/url\]/g,'$1').replace(/\[a\d+\]|\[[lmr]\d+\]/g,'').replace(/\[\/?[biu]\]/g,'').replace(/\r/g,'').trim();
+async function jget(url){const r=await fetch(url,{headers:{Accept:'application/json'}});if(!r.ok)throw new Error('http '+r.status);return r.json()}
+async function loadBio(b){
+  const c=bioC[b.id]={st:'loading',links:{}};const up=()=>{if(UI.bio===b.id)render()};
+  const q=encodeURIComponent(b.name);
+  c.links.ma='https://www.metal-archives.com/search?searchString='+q+'&type=band_name';c.links.dc='https://www.discogs.com/search/?q='+q+'&type=artist';
+  let rels=[];
+  try{const mbid=await mbResolve(b);if(mbid){const a=await mbGet(`/artist/${mbid}?inc=url-rels`);rels=(a.relations||[]).map(r=>({type:r.type,url:(r.url||{}).resource||''}))}}
+  catch(e){c.mbFail=true}
+  const ma=rels.find(r=>/metal-archives\.com\/bands?\//.test(r.url));if(ma)c.links.ma=ma.url;
+  const dcR=rels.find(r=>/discogs\.com\/artist\/\d+/.test(r.url));const dcId=dcR&&dcR.url.match(/artist\/(\d+)/)[1];if(dcR)c.links.dc=dcR.url;
+  // Wikipedia: mejor en español; si no hay, en inglés
+  try{let wl=null;const wd=rels.find(r=>/wikidata\.org\/wiki\/Q\d+/.test(r.url));
+    if(wd){const qid=wd.url.match(/Q\d+/)[0];const j=await jget(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=sitelinks&sitefilter=eswiki|enwiki&format=json&origin=*`);const sl=((j.entities||{})[qid]||{}).sitelinks||{};if(sl.eswiki)wl={lang:'es',title:sl.eswiki.title};else if(sl.enwiki)wl={lang:'en',title:sl.enwiki.title}}
+    if(!wl){const wp=rels.find(r=>/\/\/(es|en)\.wikipedia\.org\/wiki\//.test(r.url));if(wp){const m=wp.url.match(/\/\/(es|en)\.wikipedia\.org\/wiki\/(.+)$/);wl={lang:m[1],title:decodeURIComponent(m[2])}}}
+    if(wl){const j=await jget(`https://${wl.lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wl.title.replace(/ /g,'_'))}`);if(j.extract)c.wiki={text:j.extract,lang:wl.lang,url:((j.content_urls||{}).desktop||{}).page||`https://${wl.lang}.wikipedia.org/wiki/${encodeURIComponent(wl.title)}`}}
+  }catch(e){}
+  c.st=dcId?'members':'done';up();
+  if(dcId){try{const d=await jget('https://api.discogs.com/artists/'+dcId);c.dcText=dcClean(d.profile);
+      const mem=(d.members||[]).slice().sort((x,y)=>(y.active?1:0)-(x.active?1:0)).slice(0,10);c.members=mem.map(m=>({name:m.name.replace(/\s\(\d+\)$/,''),active:m.active!==false,also:null}));up();
+      for(let i=0;i<mem.length;i++){if(!bioC[b.id]||bioC[b.id]!==c)return;try{const md=await jget('https://api.discogs.com/artists/'+mem[i].id);c.members[i].also=(md.groups||[]).filter(g=>g.id!=dcId).map(g=>g.name.replace(/\s\(\d+\)$/,''))}catch(_){c.members[i].also=[]}up();await sleep(400)}
+    }catch(e){c.dcFail=true}}
+  c.st='done';up();
+}
+function bioBox(b){const c=bioC[b.id]||{st:'loading',links:{}};
+  let h=`<div class="bioov" data-act="bioClose"><div class="panel bio" role="dialog" aria-label="Biografía"><div class="biohd"><b>Biografía</b><button class="btn ic" data-act="bioClose" aria-label="Cerrar">✕</button></div>`;
+  if(c.st==='loading')h+=`<p class="hint">Buscando…</p>`;
+  if(c.wiki)h+=`<p class="biot">${esc(c.wiki.text)}</p><a class="biol" href="${esc(c.wiki.url)}" target="_blank" rel="noopener">Seguir leyendo en Wikipedia${c.wiki.lang==='en'?' (en inglés)':''} ↗</a>`;
+  else if(c.dcText)h+=`<p class="biot">${esc(c.dcText.length>900?c.dcText.slice(0,900)+'…':c.dcText)}</p>`;
+  if(c.members&&c.members.length)h+=`<div class="bioh">Miembros · Discogs</div><div class="biom">${c.members.map(m=>`<div><b>${esc(m.name)}</b>${m.active?'':' <span class="mut">(ex)</span>'}${m.also===null?' <span class="mut">· …</span>':m.also.length?` <span class="mut">· también en ${esc(m.also.slice(0,4).join(', '))}${m.also.length>4?'…':''}</span>`:''}</div>`).join('')}</div>`;
+  if(c.st==='done'&&!c.wiki&&!c.dcText&&!(c.members||[]).length)h+=`<p class="hint">${c.mbFail?'No he podido consultar MusicBrainz ahora mismo.':'No he encontrado biografía de esta banda en Wikipedia ni en Discogs.'}</p>${c.mbFail?`<div class="btns"><button class="btn small" data-act="bioRetry">Reintentar</button></div>`:''}`;
+  h+=`<div class="btns"><a class="btn small" href="${esc(c.links.ma||'#')}" target="_blank" rel="noopener">Metal Archives ↗</a><a class="btn small" href="${esc(c.links.dc||'#')}" target="_blank" rel="noopener">Discogs ↗</a></div></div></div>`;
+  return h}
+// ---------- Sonando ahora (1 petición a Spotify al pulsar) ----------
+async function spNow(tries=0){
+  if(Date.now()<spBlocked)throw new Error('ratelimit');lastFg=Date.now();await spWait();
+  spCount(false);const r=await fetch('https://api.spotify.com/v1/me/player/currently-playing',{headers:{Authorization:'Bearer '+await access()}});
+  if(r.status===401&&tries<1){tok.exp=0;return spNow(tries+1)}
+  if(r.status===429){await on429(r);throw new Error('ratelimit')}
+  if(r.status===204)return null;
+  if(r.status===403)throw new Error('noscope');
+  if(!r.ok)throw new Error('Spotify '+r.status);
+  spOk();const t=await r.text();return t?JSON.parse(t):null}
+const npHas=()=>!tok||!tok.scope||tok.scope.split(/\s+/).includes('user-read-currently-playing');
+function npPanel(){const n=UI.np;if(!n)return'';
+  if(n.need)return `<div class="notice" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1;min-width:180px">Para ver lo que suena, Spotify necesita un permiso nuevo. Vuelve a conectar una vez.</span><button class="btn small primary" data-act="login">Conectar</button><button class="btn small" data-act="npClose">✕</button></div>`;
+  return `<div class="panel"><div class="row" style="border:0;padding:0">${thumb(n.img)}<span class="name">${esc(n.ar.name)}<span class="sub">♫ ${esc(n.track)} · ${esc(n.album)}</span></span></div><div class="btns"><button class="btn small primary" data-act="npAdd">Añadir a mi colección</button><button class="btn small" data-act="npClose">Cerrar</button></div></div>`}
+
 const imgOf=imgs=>{if(!imgs||!imgs.length)return'';const s=imgs.slice().sort((a,b)=>(a.width||0)-(b.width||0));return(s.find(i=>(i.width||0)>=160)||s[s.length-1]).url};
 function addArtist(a,extra={},force=false){
   if(!a||!a.id||!a.name)return{b:null,isNew:false};
@@ -642,7 +692,8 @@ function albumRow(b,a,o={}){
   const ybox=editing?`<form id="frm" class="yf"><input type="text" id="f_y" inputmode="numeric" maxlength="4" value="${esc(y)}" aria-label="Año"><button class="btn small" type="submit">OK</button><button class="btn small" type="button" data-act="cancel" aria-label="Cancelar">✕</button></form>`
     :`<button class="yrb${ed?' ed':''}" data-act="editYear" data-b="${b.id}" data-a="${esc(a.id)}" title="${esc(src)}">${esc(y||'—')}${ed?'*':''}</button>`;
   const D_=`data-b="${b.id}" data-a="${esc(a.id)}"`;
-  return `<div class="row al${o.showBand?'':on?'':' off'}"${o.showBand?'':` data-pick="${esc(a.id)}" data-b="${b.id}"`}>${a.img?`<img src="${esc(a.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:''}<div class="name"><a class="at" ${spHref(b,a)} target="_blank" rel="noopener">${esc(a.t)}${a.dis?` <span style="color:var(--muted);font-weight:400">(${esc(a.dis)})</span>`:''}</a>`+
+  const isNp=!o.showBand&&UI.npAl&&UI.npAl.b===b.id&&(a.id===UI.npAl.sid||edNorm(a.t)===UI.npAl.t);
+  return `<div class="row al${o.showBand?'':on?'':' off'}${isNp?' np':''}"${o.showBand?'':` data-pick="${esc(a.id)}" data-b="${b.id}"`}>${a.img?`<img src="${esc(a.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:''}<div class="name"><a class="at" ${spHref(b,a)} target="_blank" rel="noopener">${esc(a.t)}${a.dis?` <span style="color:var(--muted);font-weight:400">(${esc(a.dis)})</span>`:''}</a>`+
    (o.showBand?`<div><button class="yrb" data-go="${J({k:'band',id:b.id})}" style="font-family:var(--body);color:var(--fg);font-weight:500">${esc(b.name)}</button>${o.showPlace&&placeName(b)?` <span style="font-size:12px;color:var(--muted)">· ${esc(placeName(b))}</span>`:''}</div>`:'')+
    `<div class="arow">${ybox}<span class="stars" role="group" aria-label="Valoración">${[1,2,3,4,5].map(n=>`<button data-act="rate" ${D_} data-n="${n}" class="${n<=r?'on':''}" aria-label="${n} estrella${n>1?'s':''}">★</button>`).join('')}</span></div><div class="arow">`+
    `<button class="pill pend${pend?' on':''}" data-act="pend" ${D_} aria-pressed="${pend}">${pend?'Pendiente':'+ Pendiente'}</button>`+
@@ -824,7 +875,7 @@ function homeBanners(){
   if(ids&&ids.length)h+=`<div class="panel"><div class="divider" style="font-size:20px">Esta semana, redescubre</div><div class="list">${ids.map(id=>{const b=D.bands[id];return `<button class="row" data-go="${J({k:'band',id})}">${thumb(b.img)}<span class="name">${b.fav?'<span class="heart">♥</span> ':''}${esc(b.name)}<span class="sub">${esc(placeName(b))} · ${esc(ago(b.lastOpened))}</span></span></button>`}).join('')}</div><div class="btns"><button class="btn small" data-act="remindOff">Cerrar hasta la semana que viene</button></div></div>`;
   return h}
 function vHome(){
-  let h=`<input class="search" id="q" type="search" placeholder="Buscar en tu colección…" value="${esc(UI.q)}" autocomplete="off">`;
+  let h=`<div class="qrow"><input class="search" id="q" type="search" placeholder="Buscar en tu colección…" value="${esc(UI.q)}" autocomplete="off"><button class="btn ic" data-act="nowPlay" aria-label="Sonando ahora en Spotify" title="Sonando ahora en Spotify"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></button></div>`+npPanel();
   const q=norm(UI.q);
   if(q){const qm=UI.qMode==='a'?'a':'b';
     // primero el nombre exacto, luego los que empiezan así, luego una palabra que empieza así, y al final los que lo contienen
@@ -1116,7 +1167,8 @@ function vBand(){
   const others=ps.filter(p=>p!==cur);
   const chain=[],myPars=pars(b).map(id=>D.bands[id]).filter(Boolean);let x=b;while(pars(x).length===1&&D.bands[pars(x)[0]]&&chain.length<10){x=D.bands[pars(x)[0]];chain.unshift(x)}
   chain.forEach(c=>parts.push({t:c.name,v:{k:'band',id:c.id}}));parts.push({t:b.name});
-  let h=crumbs(parts)+`<div class="hero">${b.img?`<img src="${esc(b.img)}" alt="">`:''}<div class="in"><h1>${esc(b.name)}</h1>${myPars.length>1?`<span class="ccline">Rel. de ${myPars.map(p=>`<a href="#" data-go="${J({k:'band',id:p.id})}">${esc(p.name)}</a>`).join(' · ')}</span>`:''}${ccOf(b).length?`<span class="ccline">${ccOf(b).map(c=>flag(c)+' '+esc(ccName(c))).join(' · ')}</span>`:''}${ps.length?`<div class="gchips">${ps.map(p=>`<button class="gchip" data-go="${J(p.s?{k:'sub',g:p.g,s:p.s}:{k:'genre',g:p.g})}" title="${esc(pName(p))}">${esc((p.s&&SG(G(p.g),p.s)||G(p.g)||{}).name||pName(p))}</button>`).join('')}</div>`:''}${b.note?`<span class="hint">${esc(b.note)}</span>`:''}${(b.spGenres||[]).length?`<div class="tags">${b.spGenres.slice(0,6).map(g=>`<span class="tag">${esc(g)}</span>`).join('')}</div>`:''}</div></div>`;
+  let h=crumbs(parts)+`<div class="hero">${b.img?`<img src="${esc(b.img)}" alt="">`:''}<div class="in"><h1>${esc(b.name)}</h1>${myPars.length>1?`<span class="ccline">Rel. de ${myPars.map(p=>`<a href="#" data-go="${J({k:'band',id:p.id})}">${esc(p.name)}</a>`).join(' · ')}</span>`:''}${ccOf(b).length?`<span class="ccline">${ccOf(b).map(c=>flag(c)+' '+esc(ccName(c))).join(' · ')}</span>`:''}<div class="gchips">${ps.map(p=>`<button class="gchip" data-go="${J(p.s?{k:'sub',g:p.g,s:p.s}:{k:'genre',g:p.g})}" title="${esc(pName(p))}">${esc((p.s&&SG(G(p.g),p.s)||G(p.g)||{}).name||pName(p))}</button>`).join('')}<button class="biob" data-act="bio">Biografía</button></div>${b.note?`<span class="hint">${esc(b.note)}</span>`:''}${(b.spGenres||[]).length?`<div class="tags">${b.spGenres.slice(0,6).map(g=>`<span class="tag">${esc(g)}</span>`).join('')}</div>`:''}</div></div>`;
+  if(UI.bio===b.id)h+=bioBox(b);
   const more=[(b.albums||[]).length>1?`<button class="btn small" data-act="ordMode">Ordenar discos</button>`:'',b.src==='mb'||(b.sid&&tok)?`<button class="btn small" data-act="refetch">Actualizar discos</button>`:'',b.src==='mb'&&b.sid&&tok?`<button class="btn small" data-act="useSpotify">Usar discografía de Spotify</button>`:''].join('');
   h+=`<div class="btns bact">${b.sid?`<a class="btn spot" href="https://open.spotify.com/artist/${esc(b.sid)}" target="_blank" rel="noopener">Spotify</a>`:''}<a class="btn" href="${esc(b.rym||'https://rateyourmusic.com/artist/'+rymSlug(b.name))}" target="_blank" rel="noopener" title="Rate Your Music">RYM ↗</a><button class="btn ic${b.fav?' favon':''}" data-act="favBand" aria-pressed="${!!b.fav}" aria-label="Favorita" title="Favorita">${b.fav?'♥':'♡'}</button><button class="btn" data-act="editBand">Editar</button>${more?`<button class="btn ic" data-act="moreBand" aria-label="Más opciones" title="Más opciones" aria-expanded="${!!UI.moreOpen}">⋯</button>`:''}</div>${more&&UI.moreOpen?`<div class="btns">${more}</div>`:''}`;
   if(UI.form)h+=formHtml();if(UI.confirm)h+=confirmHtml();
@@ -1498,6 +1550,21 @@ app.addEventListener('click',async e=>{
     case'unhide':{D.bands[v.id].hidden=[];touch();render();break}
     case'revDisco':{const b=D.bands[v.id];if(!b)return;if(b.rev)delete b.rev;else b.rev=true;touch();render();break}
     case'moreBand':UI.moreOpen=!UI.moreOpen;render();break;
+    case'bio':{const b=D.bands[v.id];if(!b)return;UI.bio=b.id;if(!bioC[b.id]||(bioC[b.id].st==='done'&&bioC[b.id].mbFail))loadBio(b);render();break}
+    case'bioRetry':{const b=D.bands[v.id];if(!b)return;delete bioC[b.id];loadBio(b);render();break}
+    case'bioClose':if(a.classList.contains('bioov')&&e.target!==a)return;UI.bio=null;render();break;
+    case'npClose':UI.np=null;render();break;
+    case'npAdd':{const n=UI.np;if(!n)return;const r=addArtist(n.ar,{},true);if(!r.b)return;touch();UI.np=null;const al={b:r.b.id,sid:n.albumId,t:n.albumT};go({k:'band',id:r.b.id});UI.npAl=al;render();break}
+    case'nowPlay':{if(!tok){say('Conecta Spotify en Ajustes.',true);return}
+      if(!npHas()){UI.np={need:true};render();return}
+      let it;try{it=await spNow()}catch(err){if(err.message==='noscope'){UI.np={need:true};render();return}say(spErr(err),true);return}
+      const tr=it&&it.item;if(!tr){say('Ahora mismo no suena nada en Spotify.');return}
+      if(it.currently_playing_type!=='track'||!(tr.artists||[]).length){say('Lo que suena no es una canción (¿un pódcast?).');return}
+      const ar=tr.artists[0],alb=tr.album||{},b=bandBySid(ar.id);
+      if(!b){UI.np={ar,track:tr.name,album:alb.name||'',img:imgOf(alb.images),albumId:alb.id,albumT:edNorm(alb.name||'')};render();return}
+      UI.np=null;go({k:'band',id:b.id});UI.npAl={b:b.id,sid:alb.id,t:edNorm(alb.name||'')};
+      const pk=b.picked||[],hit=(b.albums||[]).find(x=>x.id===alb.id||edNorm(x.t)===UI.npAl.t);if(hit&&pk.length&&!pk.includes(hit.id))UI.fullDisco=true;
+      render();const el=app.querySelector('.row.al.np');if(el)el.scrollIntoView({block:'center'});else say(`Sonando: «${alb.name}» (no está en la discografía que tienes cargada).`);break}
     case'qMode':{UI.qMode=a.dataset.v;render();const q=document.getElementById('q');if(q){q.focus();const n=q.value.length;try{q.setSelectionRange(n,n)}catch(_){}}break}
     case'ordMode':UI.ordMode=UI.ordMode===v.id?null:v.id;UI.moreOpen=false;render();break;
     case'ordReset':{const b=D.bands[v.id];if(!b)return;delete b.ord;touch();render();break}
